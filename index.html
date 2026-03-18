@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AiSA Asset & Slide Generator</title>
+
+    <!-- 1. LIBRARIES -->
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Export Logic Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- FontAwesome for icons -->
+    <link
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"
+      rel="stylesheet"
+      crossorigin="anonymous"
+    />
+
+    <!-- AiSA Global Font Imports -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+      crossorigin="anonymous"
+    />
+
+    <!-- Tailwind Config based on Guidelines -->
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            fontFamily: {
+              heading: ["Space Grotesk", "sans-serif"],
+              body: ["Inter", "sans-serif"],
+            },
+            colors: {
+              // Brand Colors
+              "ui-teal": "#00CBB2",
+              "brand-violet": "#720987",
+              "deep-violet": "#3A0CA3",
+              // Dark Theme Colors
+              "brand-night": "#1B1F3B",
+              "night-deep": "#11131D",
+              "night-soft": "#23284A",
+              // Light Theme / Surface
+              "light-base": "#F8F9FA",
+              surface: "#EEF1F6",
+              stroke: "#D9DEE8",
+              // Text colors
+              "text-sec": "#6C757D",
+              "text-muted": "#9AA3B2",
+            },
+          },
+        },
+      };
+    </script>
+
+    <style>
+      html,
+      body {
+        overflow-x: hidden;
+        background-color: #f3f4f6; /* Outer canvas background */
+      }
+
+      /* Make content editable elements look normal until focused */
+      [contenteditable="true"] {
+        outline: none;
+        transition: background-color 0.2s;
+      }
+
+      [contenteditable="true"]:hover {
+        box-shadow: 0 0 0 2px rgba(0, 203, 178, 0.3);
+        border-radius: 4px;
+      }
+
+      [contenteditable="true"]:focus {
+        background-color: rgba(0, 203, 178, 0.1);
+        box-shadow: 0 0 0 2px rgba(0, 203, 178, 0.8);
+        border-radius: 4px;
+      }
+
+      /* Hide edit overlays during export */
+      .exporting [contenteditable="true"]:hover,
+      .exporting [contenteditable="true"]:focus {
+        background-color: transparent !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+
+      /* The actual export wrapper */
+      #export-wrapper {
+        margin: 0 auto;
+        position: relative;
+        background-color: #ffffff; /* Must have bg for export */
+        overflow: hidden;
+        transition: all 0.3s ease;
+      }
+
+      /* Viewport Sizes */
+      .size-16-9 {
+        width: 1280px;
+        height: 720px;
+      }
+
+      .size-1-1 {
+        width: 1080px;
+        height: 1080px;
+      }
+
+      .size-9-16 {
+        width: 1080px;
+        height: 1920px;
+      }
+
+      /* Custom scrollbar for control bar if needed */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #f1f1f1;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+      }
+
+      /* Image swap hover effect */
+      .image-swap-wrapper {
+        position: relative;
+        cursor: pointer;
+        overflow: hidden;
+      }
+
+      .image-swap-wrapper::after {
+        content: "\f030  Click to Swap Image";
+        font-family: "Font Awesome 5 Free", "Inter", sans-serif;
+        font-weight: 900;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 203, 178, 0.7);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transition: opacity 0.2s;
+        font-size: 1.2rem;
+        pointer-events: none; /* Let clicks pass through to input */
+      }
+
+      .image-swap-wrapper:hover::after {
+        opacity: 1;
+      }
+
+      .exporting .image-swap-wrapper::after {
+        display: none !important;
+      }
+
+      .overlay-pattern {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-image: radial-gradient(
+          circle at 2px 2px,
+          rgba(0, 0, 0, 0.05) 1px,
+          transparent 0
+        );
+        background-size: 32px 32px;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .dark .overlay-pattern {
+        background-image: radial-gradient(
+          circle at 2px 2px,
+          rgba(255, 255, 255, 0.03) 1px,
+          transparent 0
+        );
+      }
+    </style>
+  </head>
+  <body
+    class="font-body text-night-deep dark:text-light-base transition-colors duration-300"
+  >
+    <!-- HIDDEN FILE INPUT FOR IMAGE SWAPPING -->
+    <input type="file" id="image-uploader" class="hidden" accept="image/*" />
+
+    <!-- 2. CONTROL BAR (Not Exported) -->
+    <div
+      id="control-bar"
+      class="fixed top-0 left-0 right-0 z-50 bg-night-deep text-white border-b border-gray-700 p-4 shadow-lg flex flex-wrap gap-4 items-center justify-between"
+    >
+      <div class="flex items-center gap-4">
+        <div
+          class="font-heading font-bold text-xl tracking-tight text-ui-teal flex items-center gap-2"
+        >
+          <i class="fas fa-magic"></i> AiSA Generator
+        </div>
+
+        <div class="h-6 w-px bg-gray-700 mx-2"></div>
+
+        <!-- Theme Toggle -->
+        <button
+          onclick="toggleTheme()"
+          class="bg-night-soft hover:bg-gray-700 text-sm px-3 py-1.5 rounded transition-colors flex items-center gap-2 border border-gray-600"
+        >
+          <i id="theme-icon" class="fas fa-moon"></i>
+          <span id="theme-text">Dark Mode</span>
+        </button>
+
+        <!-- Size Toggle -->
+        <select
+          id="size-selector"
+          onchange="changeSize(this.value)"
+          class="bg-night-soft border border-gray-600 text-white text-sm rounded px-3 py-1.5 focus:outline-none focus:border-ui-teal"
+        >
+          <option value="size-16-9">Slide (16:9)</option>
+          <option value="size-1-1">Instagram Post (1:1)</option>
+          <option value="size-9-16">Story/Reel (9:16)</option>
+        </select>
+
+        <!-- Layout Toggle -->
+        <select
+          id="layout-selector"
+          onchange="changeLayout(this.value)"
+          class="bg-night-soft border border-gray-600 text-white text-sm rounded px-3 py-1.5 focus:outline-none focus:border-ui-teal"
+        >
+          <option value="layout-title">Title Slide</option>
+          <option value="layout-agenda">Agenda / List</option>
+          <option value="layout-image-text">Image + Text Split</option>
+          <option value="layout-transition">Section Transition</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <button
+          onclick="downloadPNG()"
+          class="px-4 py-2 bg-night-soft border border-gray-600 hover:bg-gray-700 rounded shadow text-sm font-bold transition-colors flex items-center gap-2"
+        >
+          <i class="fas fa-image"></i> PNG
+        </button>
+        <button
+          onclick="downloadPDF()"
+          class="px-4 py-2 bg-night-soft border border-gray-600 hover:bg-gray-700 rounded shadow text-sm font-bold transition-colors flex items-center gap-2"
+        >
+          <i class="fas fa-file-pdf"></i> PDF
+        </button>
+        <button
+          onclick="downloadHTML()"
+          class="px-4 py-2 bg-ui-teal hover:bg-teal-hover text-white rounded shadow text-sm font-bold transition-colors flex items-center gap-2"
+        >
+          <i class="fas fa-save"></i> Save File
+        </button>
+      </div>
+    </div>
+
+    <!-- Spacer for fixed header -->
+    <div class="h-24"></div>
+
+    <!-- 3. MAIN WORKSPACE -->
+    <div class="w-full flex justify-center pb-20 overflow-x-auto">
+      <!-- The Export Wrapper (What gets captured) -->
+      <!-- Default classes: Light theme bg, 16:9 size -->
+      <div
+        id="export-wrapper"
+        class="size-16-9 bg-light-base dark:bg-brand-night shadow-2xl relative flex flex-col"
+      >
+        <!-- Pattern Overlay -->
+        <div class="overlay-pattern"></div>
+
+        <!-- DYNAMIC LAYOUT CONTAINER -->
+        <div
+          id="layout-container"
+          class="relative z-10 w-full h-full flex flex-col"
+        >
+          <!-- Content will be injected here by JS based on selected layout -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. TEMPLATES (Hidden, used to inject into layout-container) -->
+    <template id="tpl-layout-title">
+      <div class="flex-1 flex flex-col p-16 relative overflow-hidden">
+        <!-- Decorative Ribbon -->
+        <img
+          src="https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171800/Hero_3D_hor_without_bg_gpw0gm.png"
+          class="absolute -right-20 -top-20 w-[600px] opacity-10 dark:opacity-20 pointer-events-none theme-logo"
+          alt="Background Flow"
+          crossorigin="anonymous"
+        />
+
+        <!-- Header Logo -->
+        <div class="mb-auto">
+          <img
+            src="https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171800/Hero_3D_hor_without_bg_gpw0gm.png"
+            id="current-brand-logo"
+            alt="AiSA Logo"
+            class="h-12 object-contain theme-logo"
+            crossorigin="anonymous"
+          />
+        </div>
+
+        <!-- Main Content -->
+        <div class="max-w-4xl relative z-10 pt-24 pb-12">
+          <div class="w-16 h-1 bg-ui-teal mb-8"></div>
+          <h1
+            contenteditable="true"
+            class="font-heading font-bold text-6xl leading-tight mb-6 text-night-deep dark:text-white"
+          >
+            Mastering AI for Strategic Advantage
+          </h1>
+          <p
+            contenteditable="true"
+            class="font-body text-2xl text-text-sec dark:text-gray-300 leading-relaxed max-w-2xl border-l-4 border-ui-teal pl-6"
+          >
+            A comprehensive guide to implementing artificial intelligence in
+            modern business workflows.
+          </p>
+        </div>
+
+        <!-- Footer -->
+        <div
+          class="mt-auto pt-8 flex items-center justify-between border-t border-stroke dark:border-night-soft"
+        >
+          <div class="flex items-center gap-4">
+            <div
+              class="image-swap-wrapper w-14 h-14 rounded-full overflow-hidden border-2 border-surface dark:border-night-soft shadow-sm shrink-0"
+              onclick="triggerImageSwap(this)"
+            >
+              <img
+                src="aisa_placeholder_team_1772666884791.png"
+                class="w-full h-full object-cover"
+              />
+            </div>
+            <div>
+              <h4
+                contenteditable="true"
+                class="font-heading font-bold text-lg text-night-deep dark:text-white"
+              >
+                Kamilla Gafurzianova, OLY
+              </h4>
+              <p contenteditable="true" class="font-body text-sm text-text-sec">
+                Chief Operating Officer, AiSA
+              </p>
+            </div>
+          </div>
+          <div
+            contenteditable="true"
+            class="font-heading font-bold tracking-widest uppercase text-sm text-text-sec"
+          >
+            Module 01
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template id="tpl-layout-agenda">
+      <div class="flex-1 flex flex-col p-16 relative">
+        <!-- Header -->
+        <div
+          class="flex justify-between items-center mb-16 border-b border-stroke dark:border-night-soft pb-6"
+        >
+          <h2
+            contenteditable="true"
+            class="font-heading font-bold text-4xl text-night-deep dark:text-white flex items-center gap-4"
+          >
+            <span class="text-ui-teal"><i class="fas fa-list-ul"></i></span>
+            Session Agenda
+          </h2>
+          <img
+            src="https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171800/Hero_3D_hor_without_bg_gpw0gm.png"
+            alt="AiSA Logo"
+            class="h-8 opacity-50 theme-logo"
+            crossorigin="anonymous"
+          />
+        </div>
+
+        <!-- List Content -->
+        <div class="flex-1 grid grid-cols-2 gap-x-16 gap-y-12">
+          <div class="flex gap-6">
+            <div
+              class="w-12 h-12 rounded-full bg-ui-teal/10 text-ui-teal flex items-center justify-center font-heading font-bold text-xl shrink-0"
+            >
+              1
+            </div>
+            <div>
+              <h3
+                contenteditable="true"
+                class="font-heading font-bold text-2xl mb-2 text-night-deep dark:text-white"
+              >
+                Understanding LLMs
+              </h3>
+              <p
+                contenteditable="true"
+                class="font-body text-text-sec dark:text-gray-300 leading-relaxed"
+              >
+                The architecture behind modern AI and why prompting matters.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex gap-6">
+            <div
+              class="w-12 h-12 rounded-full bg-brand-violet/10 text-brand-violet dark:text-[#E2A0EC] flex items-center justify-center font-heading font-bold text-xl shrink-0"
+            >
+              2
+            </div>
+            <div>
+              <h3
+                contenteditable="true"
+                class="font-heading font-bold text-2xl mb-2 text-night-deep dark:text-white"
+              >
+                Practical Applications
+              </h3>
+              <p
+                contenteditable="true"
+                class="font-body text-text-sec dark:text-gray-300 leading-relaxed"
+              >
+                Real-world use cases for marketing, operations, and analysis.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex gap-6">
+            <div
+              class="w-12 h-12 rounded-full bg-deep-violet/10 text-deep-violet dark:text-[#A0A5EC] flex items-center justify-center font-heading font-bold text-xl shrink-0"
+            >
+              3
+            </div>
+            <div>
+              <h3
+                contenteditable="true"
+                class="font-heading font-bold text-2xl mb-2 text-night-deep dark:text-white"
+              >
+                Security & Ethics
+              </h3>
+              <p
+                contenteditable="true"
+                class="font-body text-text-sec dark:text-gray-300 leading-relaxed"
+              >
+                Data privacy, hallucination mitigation, and safe deployment.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex gap-6">
+            <div
+              class="w-12 h-12 rounded-full bg-ui-teal/10 text-ui-teal flex items-center justify-center font-heading font-bold text-xl shrink-0"
+            >
+              4
+            </div>
+            <div>
+              <h3
+                contenteditable="true"
+                class="font-heading font-bold text-2xl mb-2 text-night-deep dark:text-white"
+              >
+                Hands-on Workshop
+              </h3>
+              <p
+                contenteditable="true"
+                class="font-body text-text-sec dark:text-gray-300 leading-relaxed"
+              >
+                Building your first automated workflow using AI tools.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template id="tpl-layout-image-text">
+      <div class="flex-1 flex flex-row overflow-hidden relative">
+        <!-- Left: Image -->
+        <div class="w-1/2 bg-gray-200 relative">
+          <div
+            class="image-swap-wrapper w-full h-full absolute inset-0"
+            onclick="triggerImageSwap(this)"
+          >
+            <img
+              src="aisa_placeholder_team_1772666884791.png"
+              class="w-full h-full object-cover"
+            />
+          </div>
+        </div>
+
+        <!-- Right: Content -->
+        <div
+          class="w-1/2 p-16 flex flex-col justify-center bg-white dark:bg-brand-night relative z-10 border-l border-stroke dark:border-night-soft"
+        >
+          <div class="w-12 h-1 bg-brand-violet mb-6"></div>
+          <h2
+            contenteditable="true"
+            class="font-heading font-bold text-4xl mb-6 text-night-deep dark:text-white leading-tight"
+          >
+            Human Expertise Meets Artificial Intelligence
+          </h2>
+          <div
+            contenteditable="true"
+            class="font-body text-lg text-text-sec dark:text-gray-300 space-y-4"
+          >
+            <p>
+              We don't just teach AI; we provide the clarity and confidence to
+              apply it effectively in your daily operations.
+            </p>
+            <p>
+              Our approach ensures that technology remains supportive and
+              transparent, never overwhelming or opaque.
+            </p>
+          </div>
+
+          <div class="mt-12 pt-8 border-t border-stroke dark:border-night-soft">
+            <img
+              src="https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171800/Hero_3D_hor_without_bg_gpw0gm.png"
+              alt="AiSA Logo"
+              class="h-8 opacity-70 theme-logo"
+              crossorigin="anonymous"
+            />
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template id="tpl-layout-transition">
+      <div
+        class="flex-1 flex items-center justify-center p-16 relative overflow-hidden bg-ui-teal dark:bg-brand-night text-white text-center"
+      >
+        <!-- Background Image (Optional/Subtle) -->
+        <img
+          src="aisa_hero_flow_1772666858589.png"
+          class="absolute inset-0 w-full h-full object-cover Mix-blend-overlay opacity-20 pointer-events-none"
+          crossorigin="anonymous"
+        />
+
+        <div class="relative z-10 max-w-3xl flex flex-col items-center">
+          <i class="fas fa-lightbulb text-5xl mb-8 opacity-80"></i>
+          <h1
+            contenteditable="true"
+            class="font-heading font-bold text-7xl leading-tight mb-8 drop-shadow-md"
+          >
+            The Future of Work is Collaborative
+          </h1>
+          <div class="w-24 h-2 bg-white/30 rounded-full mb-8"></div>
+          <p
+            contenteditable="true"
+            class="font-body text-2xl font-medium opacity-90 drop-shadow"
+          >
+            Moving from isolated tasks to integrated AI systems.
+          </p>
+        </div>
+      </div>
+    </template>
+
+    <!-- 5. SCRIPTS -->
+    <script>
+      const LIGHT_LOGO =
+        "https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171800/Hero_3D_hor_without_bg_gpw0gm.png";
+      const DARK_LOGO =
+        "https://res.cloudinary.com/dp9lnazkj/image/upload/v1772171795/Hero_3D_hor_without_bg_lc7bth.png";
+
+      // --- Initialization ---
+      document.addEventListener("DOMContentLoaded", () => {
+        // Load initial layout
+        changeLayout("layout-title");
+
+        // Set up image uploader listener
+        setupImageUploader();
+      });
+
+      // --- Layout Switching ---
+      function changeLayout(layoutId) {
+        const container = document.getElementById("layout-container");
+        const template = document.getElementById(`tpl-${layoutId}`);
+
+        if (template) {
+          // Clone the template content and inject it
+          container.innerHTML = "";
+          container.appendChild(template.content.cloneNode(true));
+
+          // Update logos based on current theme
+          updateLogosForTheme();
+        }
+      }
+
+      // --- Size Switching ---
+      function changeSize(sizeClass) {
+        const wrapper = document.getElementById("export-wrapper");
+        // Remove existing size classes
+        wrapper.classList.remove("size-16-9", "size-1-1", "size-9-16");
+        // Add new size class
+        wrapper.classList.add(sizeClass);
+
+        // Adjust scaling so it fits in the viewport nicely (optional helper for UI)
+        // A robust app would use CSS transforms for zooming, but we'll keep it native here
+      }
+
+      // --- Theming ---
+      function toggleTheme() {
+        const html = document.documentElement;
+        const isDark = html.classList.toggle("dark");
+
+        if (isDark) {
+          document.getElementById("theme-icon").className = "fas fa-sun";
+          document.getElementById("theme-text").innerText = "Light Mode";
+        } else {
+          document.getElementById("theme-icon").className = "fas fa-moon";
+          document.getElementById("theme-text").innerText = "Dark Mode";
+        }
+
+        updateLogosForTheme();
+      }
+
+      function updateLogosForTheme() {
+        const isDark = document.documentElement.classList.contains("dark");
+        const logos = document.querySelectorAll(".theme-logo");
+        logos.forEach((logo) => {
+          // Check if the parent background dictates a specific logo color
+          // For now, simple global toggle
+          logo.src = isDark ? DARK_LOGO : LIGHT_LOGO;
+        });
+      }
+
+      // --- Image Swapping ---
+      let targetImgElement = null;
+
+      function triggerImageSwap(wrapperElement) {
+        // Find the image inside the wrapper
+        targetImgElement = wrapperElement.querySelector("img");
+        if (targetImgElement) {
+          document.getElementById("image-uploader").click();
+        }
+      }
+
+      function setupImageUploader() {
+        const uploader = document.getElementById("image-uploader");
+        uploader.addEventListener("change", function (e) {
+          if (e.target.files && e.target.files[0] && targetImgElement) {
+            const reader = new FileReader();
+            reader.onload = function (event) {
+              targetImgElement.src = event.target.result;
+              // Remove cross origin if it's a local file read as data url to prevent canvas errors
+              targetImgElement.removeAttribute("crossorigin");
+            };
+            reader.readAsDataURL(e.target.files[0]);
+          }
+          // Reset input
+          uploader.value = "";
+        });
+      }
+
+      // --- Export Logic ---
+      const resetBtn = (btn, originalHTML) => {
+        setTimeout(() => {
+          btn.innerHTML = originalHTML;
+        }, 2000);
+      };
+
+      function preExportWork() {
+        // Add exporting class to hide UI handles/hover states
+        document.body.classList.add("exporting");
+      }
+
+      function postExportWork() {
+        document.body.classList.remove("exporting");
+      }
+
+      function downloadPNG() {
+        const btn = event.currentTarget;
+        const originalHTML = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> PNG...';
+
+        preExportWork();
+        const node = document.getElementById("export-wrapper");
+        const isDark = document.documentElement.classList.contains("dark");
+
+        setTimeout(() => {
+          htmlToImage
+            .toBlob(node, {
+              backgroundColor: isDark ? "#11131D" : "#F8F9FA",
+              pixelRatio: 2,
+            })
+            .then(function (blob) {
+              window.saveAs(blob, "AiSA_Asset.png");
+              btn.innerHTML = '<i class="fas fa-check"></i> Done';
+              resetBtn(btn, originalHTML);
+              postExportWork();
+            })
+            .catch((e) => {
+              console.error("Export failed", e);
+              postExportWork();
+            });
+        }, 300);
+      }
+
+      function downloadPDF() {
+        const btn = event.currentTarget;
+        const originalHTML = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> PDF...';
+
+        preExportWork();
+        const node = document.getElementById("export-wrapper");
+        const isDark = document.documentElement.classList.contains("dark");
+
+        setTimeout(() => {
+          htmlToImage
+            .toPng(node, {
+              backgroundColor: isDark ? "#11131D" : "#F8F9FA",
+              pixelRatio: 2,
+            })
+            .then(function (dataUrl) {
+              const { jsPDF } = window.jspdf;
+              const pdf = new jsPDF({
+                orientation:
+                  node.offsetWidth > node.offsetHeight
+                    ? "landscape"
+                    : "portrait",
+                unit: "px",
+                format: [node.offsetWidth, node.offsetHeight],
+              });
+              pdf.addImage(
+                dataUrl,
+                "PNG",
+                0,
+                0,
+                node.offsetWidth,
+                node.offsetHeight,
+              );
+              pdf.save("AiSA_Slide.pdf");
+              btn.innerHTML = '<i class="fas fa-check"></i> Done';
+              resetBtn(btn, originalHTML);
+              postExportWork();
+            })
+            .catch((e) => {
+              console.error("Export failed", e);
+              postExportWork();
+            });
+        }, 300);
+      }
+
+      function downloadHTML() {
+        const btn = event.currentTarget;
+        const originalHTML = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+
+        // To save the HTML, we just grab the entire document outerHTML
+        // But we might want to clean up things if necessary. For this single file, it's fine.
+        const fullHtml = document.documentElement.outerHTML;
+        const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+        window.saveAs(blob, "AiSA_Generator_Saved_State.html");
+        btn.innerHTML = '<i class="fas fa-check"></i> Done';
+        resetBtn(btn, originalHTML);
+      }
+    </script>
+  </body>
+</html>
